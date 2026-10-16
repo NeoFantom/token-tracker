@@ -11,7 +11,7 @@ _STRINGS = {
         "agent_filter_conflict": "--claude / --codex / --kimi 互斥，只能指定其中一个",
         "agent_not_detected": "未检测到 {flag} 的使用数据，请先在该 agent 中使用后再查询",
         "sessions_limit_invalid": "会话条数必须是正整数，收到: {value}",
-        "available_cmds": "可用命令: status, daily, weekly, monthly, sessions, sidebar, theme, setup, unsetup, --version",
+        "available_cmds": "可用命令: status, daily, weekly, monthly, sessions, sidebar, statusline, theme, setup, unsetup, --version",
         # --- sidebar（cli.py / ui/sidebar.py）---
         "sidebar_empty": "窗口期内没有活跃会话",
         "sidebar_waiting_prompt": "等待当前会话的第一条提示词…",
@@ -56,6 +56,15 @@ _STRINGS = {
         "theme_set_statusline": "状态栏已重新生成，重启会话后生效",
         "theme_env_override": "注意：环境变量 TT_THEME 已设置，会覆盖此次切换",
         "theme_usage": "用法: tt theme [show | list | set <主题名> | preview <主题名>]",
+        # --- statusline 模式（cli.py）---
+        "sl_mode_current": "Claude Code 状态栏模式: {mode}（{desc}）{src}",
+        "sl_mode_src_default": "（默认）",
+        "sl_mode_desc_compact": "单行简洁版",
+        "sl_mode_desc_full": "四行完整版",
+        "sl_mode_set": "Claude Code 状态栏已切换为 {mode}（{desc}），下一次刷新即生效",
+        "sl_mode_env_override": "注意：环境变量 TT_CC_STATUSLINE_MODE 已设置，会覆盖此次切换",
+        "sl_mode_not_active": "提示：Claude Code 状态栏当前未由 tt 接管，运行 tt setup 启用后才会生效",
+        "sl_mode_usage": "用法: tt statusline [show | compact | full | toggle]",
         # --- wizard (wizard.py) ---
         "wizard_pick_theme": "选择配色主题",
         "wizard_q_cc_statusline": "接管 Claude Code 状态栏",
@@ -127,7 +136,7 @@ _STRINGS = {
         "agent_filter_conflict": "--claude, --codex and --kimi are mutually exclusive; please pick one",
         "agent_not_detected": "No usage data for {flag}; use it in that agent first, then query again",
         "sessions_limit_invalid": "Session count must be a positive integer, got: {value}",
-        "available_cmds": "Available commands: status, daily, weekly, monthly, sessions, sidebar, theme, setup, unsetup, --version",
+        "available_cmds": "Available commands: status, daily, weekly, monthly, sessions, sidebar, statusline, theme, setup, unsetup, --version",
         # --- sidebar（cli.py / ui/sidebar.py）---
         "sidebar_empty": "No active sessions in the window",
         "sidebar_waiting_prompt": "Waiting for the first prompt in this session…",
@@ -172,6 +181,15 @@ _STRINGS = {
         "theme_set_statusline": "Status line regenerated, restart session to take effect",
         "theme_env_override": "Note: env TT_THEME is set and overrides this change",
         "theme_usage": "Usage: tt theme [show | list | set <name> | preview <name>]",
+        # --- statusline mode (cli.py) ---
+        "sl_mode_current": "Claude Code status line mode: {mode} ({desc}){src}",
+        "sl_mode_src_default": " (default)",
+        "sl_mode_desc_compact": "one-line compact",
+        "sl_mode_desc_full": "four-line full",
+        "sl_mode_set": "Claude Code status line switched to {mode} ({desc}); takes effect on the next refresh",
+        "sl_mode_env_override": "Note: env TT_CC_STATUSLINE_MODE is set and overrides this change",
+        "sl_mode_not_active": "Note: the Claude Code status line is not managed by tt; run tt setup to enable it",
+        "sl_mode_usage": "Usage: tt statusline [show | compact | full | toggle]",
         # --- wizard (wizard.py) ---
         "wizard_pick_theme": "Pick a theme",
         "wizard_q_cc_statusline": "Take over Claude Code status line",

@@ -57,6 +57,7 @@ def _isolate_real_home(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "TERMINAL_MAP_FILE", str(cfg / "tt-terminal-map.json"))
     monkeypatch.setattr(config, "_LEGACY_THEME_PATH", str(cfg / "theme.json"))
     monkeypatch.setattr(config, "_LEGACY_LANG_PATH", str(cfg / "lang.json"))
+    monkeypatch.setattr(config, "CC_STATUSLINE_MODE_PATH", str(cfg / "cc-statusline-mode"))
 
 
 def test_all_path_constants_are_isolated():
@@ -90,7 +91,7 @@ def _run_statusline(script_path, project_dir):
     }
     # HOME 重定向到脚本所在临时目录：脚本会 save_data 到 ~/.config/token-tracker/tt-status.json，
     # 不隔离会把真实文件覆盖成无 session_id 的测试帧（曾把 _tps_state/_terminal_map 反复清空）
-    env = dict(os.environ, HOME=os.path.dirname(str(script_path)))
+    env = dict(os.environ, HOME=os.path.dirname(str(script_path)), TT_CC_STATUSLINE_MODE="full")
     r = subprocess.run([sys.executable, str(script_path)], input=json.dumps(data),
                        text=True, capture_output=True, env=env)
     return r.stdout.splitlines()[0] if r.stdout.strip() else ""
@@ -585,8 +586,8 @@ def test_statusline_shows_git_diff_stat(tmp_path):
 
 
 def _run_statusline_home(script_path, payload, home):
-    """隔离 HOME 下跑落盘 statusline 脚本，返回完整 stdout（不污染真实 ~/.claude）。"""
-    env = {**os.environ, "HOME": str(home), "COLORTERM": "truecolor"}
+    """隔离 HOME 下跑落盘 statusline 脚本（四行 full 模式），返回完整 stdout（不污染真实 ~/.claude）。"""
+    env = {**os.environ, "HOME": str(home), "COLORTERM": "truecolor", "TT_CC_STATUSLINE_MODE": "full"}
     r = subprocess.run([sys.executable, str(script_path)], input=json.dumps(payload),
                        text=True, capture_output=True, env=env)
     return r.stdout
@@ -1751,3 +1752,180 @@ def test_limit_line_drops_scoped_quota_on_narrow_terminal(tmp_path, monkeypatch)
     narrow = _limit_line(mod, data, now)
     assert "Fable" not in narrow
     assert "5h:" in narrow and "7d:" in narrow
+
+
+# --- 单行 compact 模式（默认）---
+
+
+def _compact_payload(cfg, tmp_path, now):
+    week_epoch = int(datetime(2026, 9, 8, 22, 59, 59, tzinfo=UTC).timestamp())
+    return {
+        "transcript_path": str(cfg / "projects" / "proj" / "s.jsonl"),
+        "workspace": {"current_dir": str(tmp_path / "my-proj"), "project_dir": str(tmp_path)},
+        "model": {"display_name": "Claude Opus 4.8 (1M context)"},
+        "rate_limits": {"five_hour": {"used_percentage": 10, "resets_at": int(now.timestamp()) + 3600},
+                        "seven_day": {"used_percentage": 20, "resets_at": week_epoch}},
+        "context_window": {"used_percentage": 30, "context_window_size": 200000},
+    }
+
+
+def _compact_out(mod, data, now):
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mod.render_compact(data, now)
+    return buf.getvalue()
+
+
+def test_statusline_mode_resolution(tmp_path, monkeypatch):
+    # 环境变量 > 模式文件 > 缺省 compact；取值非法一律按 compact（宁可少显示也不崩）。
+    mod = _load_cc_statusline(tmp_path, "mode")
+    mode_file = tmp_path / "cc-statusline-mode"
+    monkeypatch.setattr(mod, "MODE_FILE", str(mode_file))
+    monkeypatch.delenv("TT_CC_STATUSLINE_MODE", raising=False)
+    assert mod.statusline_mode() == "compact"  # 文件缺失 → 默认
+    mode_file.write_text("full\n", encoding="utf-8")
+    assert mod.statusline_mode() == "full"
+    mode_file.write_text("FULL", encoding="utf-8")
+    assert mod.statusline_mode() == "full"  # 大小写 / 空白宽容
+    mode_file.write_text("bogus", encoding="utf-8")
+    assert mod.statusline_mode() == "compact"
+    monkeypatch.setenv("TT_CC_STATUSLINE_MODE", "full")
+    assert mod.statusline_mode() == "full"  # 环境变量覆盖文件
+    monkeypatch.setenv("TT_CC_STATUSLINE_MODE", "nonsense")
+    assert mod.statusline_mode() == "compact"  # 非法环境变量 → 回落文件（bogus → compact）
+
+
+def test_compact_line_renders_single_line_with_scoped_quota(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "empty-home"))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    mod = _load_cc_statusline(tmp_path, "compact")
+    cfg = tmp_path / ".claude-e"
+    now = datetime(2026, 9, 6, 0, 0, 0, tzinfo=UTC)
+    _write_cc_cache(cfg, 42, "2026-09-08T22:59:59+00:00", int(now.timestamp() * 1000))
+    monkeypatch.setenv("COLUMNS", "200")
+    data = _compact_payload(cfg, tmp_path, now)
+
+    out = _compact_out(mod, data, now)
+    assert out.count("\n") == 1  # 恰好一行
+    plain = mod.ANSI_RE.sub("", out).strip()
+    assert plain.startswith("[my-proj]")  # 取 current_dir（cd 进子目录时跟着变），不是 project_dir
+    for token in ("5h:", "7d:", "Fable:", "Ctx:"):
+        assert token in plain
+    assert plain.endswith("Opus 4.8")  # 去掉 "Claude " 前缀与括号注释
+    assert plain.count("(") == 2  # 5h 一个倒计时 + 7d/Fable 这一对共用一个
+    assert "7d:" in plain.split("│")[0] and "Fable:" in plain.split("│")[1]  # 细线只在这一对之间
+    assert plain.count("│") == 1 and plain.count("┃") == 4
+
+    # 拿不到按模型额度 → 没有该段、也没有细线
+    (cfg / ".claude.json").unlink()
+    plain = mod.ANSI_RE.sub("", _compact_out(mod, data, now))
+    assert "Fable" not in plain and "│" not in plain
+    assert plain.count("(") == 2  # 7d 的倒计时回到自己身上
+
+
+def test_compact_line_narrows_progressively(tmp_path, monkeypatch):
+    # 收窄顺序：进度条变短 → 去倒计时 → 去按模型额度；5h / 7d / Ctx / 模型始终保住。
+    monkeypatch.setenv("HOME", str(tmp_path / "empty-home"))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    mod = _load_cc_statusline(tmp_path, "compact_narrow")
+    cfg = tmp_path / ".claude-f"
+    now = datetime(2026, 9, 6, 0, 0, 0, tzinfo=UTC)
+    _write_cc_cache(cfg, 42, "2026-09-08T22:59:59+00:00", int(now.timestamp() * 1000))
+    data = _compact_payload(cfg, tmp_path, now)
+
+    monkeypatch.setenv("COLUMNS", "200")
+    wide = mod.ANSI_RE.sub("", _compact_out(mod, data, now)).strip()
+    monkeypatch.setenv("COLUMNS", "84")
+    mid = mod.ANSI_RE.sub("", _compact_out(mod, data, now)).strip()
+    monkeypatch.setenv("COLUMNS", "60")
+    narrow = mod.ANSI_RE.sub("", _compact_out(mod, data, now)).strip()
+
+    assert "(" in wide and "Fable:" in wide
+    assert "(" not in mid and "Fable:" in mid  # 先丢倒计时，额度段还在
+    assert "Fable" not in narrow  # 再丢额度段
+    for plain in (wide, mid, narrow):
+        assert "5h:" in plain and "7d:" in plain and "Ctx:" in plain and plain.endswith("Opus 4.8")
+    assert mod.vlen(mid) <= 80
+
+
+def test_statusline_script_defaults_to_compact_and_follows_mode_file(tmp_path):
+    # 落盘脚本端到端：模式文件缺失 → 单行；tt statusline full 写的文件 → 四行；环境变量临时覆盖。
+    script = tmp_path / "claude-statusline.py"
+    script.write_text(hooks._render_hook_script(), encoding="utf-8")
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    payload = {
+        "session_id": "S1",
+        "workspace": {"current_dir": str(tmp_path), "project_dir": str(tmp_path)},
+        "model": {"display_name": "Opus 4.8"},
+        "rate_limits": {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 20}},
+        "context_window": {"used_percentage": 30, "context_window_size": 200000,
+                           "total_input_tokens": 100, "total_output_tokens": 50},
+        "cost": {"total_duration_ms": 60000},
+    }
+
+    def run(**extra):
+        env = {k: v for k, v in os.environ.items() if k != "TT_CC_STATUSLINE_MODE"}
+        env.update(HOME=str(home), COLUMNS="200", **extra)
+        r = subprocess.run([sys.executable, str(script)], input=json.dumps(payload),
+                           text=True, capture_output=True, env=env)
+        return r.stdout.rstrip("\n").splitlines()
+
+    assert len(run()) == 1
+    # compact 也照常落盘 tt-status.json（tt status / sidebar 依赖它）
+    assert (home / ".config" / "token-tracker" / "tt-status.json").exists()
+    mode_file = home / ".config" / "token-tracker" / "cc-statusline-mode"
+    mode_file.write_text("full\n", encoding="utf-8")
+    full = run()
+    assert len(full) >= 3 and any(line.startswith("Model:") or "Model:" in line for line in full)
+    assert len(run(TT_CC_STATUSLINE_MODE="compact")) == 1
+
+
+def test_config_cc_statusline_mode_roundtrip():
+    assert config.cc_statusline_mode_choice() is None
+    assert config.cc_statusline_mode() == "compact"
+    config.save_cc_statusline_mode("full")
+    assert config.cc_statusline_mode_choice() == "full"
+    assert config.cc_statusline_mode() == "full"
+    with open(config.CC_STATUSLINE_MODE_PATH, "w", encoding="utf-8") as f:
+        f.write("garbage")
+    assert config.cc_statusline_mode_choice() is None  # 手改坏了 → 视为没选过
+    assert config.cc_statusline_mode() == "compact"
+    with pytest.raises(ValueError):
+        config.save_cc_statusline_mode("tiny")
+
+
+def test_template_mode_path_matches_config():
+    # 模板独立运行、硬编码路径；与 config 的单一权威定义必须指向同一个文件名
+    rendered = hooks._render_hook_script()
+    assert '"cc-statusline-mode"' in rendered
+    assert os.path.basename(config.CC_STATUSLINE_MODE_PATH) == "cc-statusline-mode"
+
+
+def test_cli_statusline_command(monkeypatch, capsys):
+    from token_tracker import cli
+    monkeypatch.delenv("TT_CC_STATUSLINE_MODE", raising=False)
+    monkeypatch.setattr(cli, "cc_statusline_installed", lambda: True)
+
+    cli.cmd_statusline([])
+    assert "compact" in capsys.readouterr().out  # show：默认 compact
+    cli.cmd_statusline(["toggle"])
+    assert config.cc_statusline_mode_choice() == "full"
+    cli.cmd_statusline(["toggle"])
+    assert config.cc_statusline_mode_choice() == "compact"
+    cli.cmd_statusline(["full"])
+    assert config.cc_statusline_mode_choice() == "full"
+    capsys.readouterr()
+
+    monkeypatch.setattr(cli, "cc_statusline_installed", lambda: False)
+    monkeypatch.setenv("TT_CC_STATUSLINE_MODE", "full")
+    cli.cmd_statusline(["compact"])
+    out = capsys.readouterr().out
+    assert "TT_CC_STATUSLINE_MODE" in out  # 提示环境变量会覆盖
+    assert "tt setup" in out  # 未接管提示
+
+    with pytest.raises(SystemExit):
+        cli.cmd_statusline(["huge"])
+    assert config.cc_statusline_mode_choice() == "compact"  # 非法参数不改文件

@@ -48,7 +48,7 @@ KIMI_STATUSLINE_STATE_PATH = os.path.join(_TT, "tt-kimi-statusline.json")
 KIMI_STATUSLINE_QUOTA_PATH = os.path.join(_TT, "tt-kimi-quota.json")
 STATUS_FILE = config.STATUS_FILE                          # CC statusline 缓存（单一权威定义在 config）
 TERMINAL_MAP_FILE = config.TERMINAL_MAP_FILE              # Codex Stop hook 采集的终端定位映射
-HOOK_VERSION = "2.1"  # 2.0: 采集 _terminal_map（sidebar 点击跳转）；2.1: 共享状态无条件随帧携带、防异常帧清表
+HOOK_VERSION = "2.2"  # 2.0: 采集 _terminal_map（sidebar 点击跳转）；2.1: 共享状态无条件随帧携带、防异常帧清表；2.2: 单行 compact 模式（默认）+ 按模型周额度
 STATUSLINE_HOOK_VERSION = "1.6"  # 1.4: 第三方 provider 显示会话 Cost；1.5: 无配额不挂 Limit: 前缀；1.6: Total 不再重复计 reasoning（实测 total_tokens==in+out）
 KIMI_STATUSLINE_HOOK_VERSION = "1.2"  # 1.2: Model 段加实际 effort（wire thinkingEffort），新增 Out t/s（output÷请求时长）
 
@@ -250,6 +250,12 @@ def cc_statusline_active() -> bool:
     if not os.path.exists(HOOK_SCRIPT_PATH):
         return False
     return _settings_has_tt_statusline()
+
+
+def cc_statusline_installed() -> bool:
+    """只看实装（脚本存在 + settings.json 指向 tt 脚本），不看意图——`tt statusline` 用来判断
+    切换模式能否立刻生效；存量用户意图字段缺失时 cc_statusline_active() 会误报未接管。"""
+    return os.path.exists(HOOK_SCRIPT_PATH) and _settings_has_tt_statusline()
 
 
 def recommended_components() -> SetupComponents:

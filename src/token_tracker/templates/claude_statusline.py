@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code statusLine — 状态栏显示 + 数据持久化到 tt-status.json"""
+"""Claude Code statusLine — 状态栏显示（单行 compact / 四行 full）+ 数据持久化到 tt-status.json"""
 __version__ = "__HOOK_VERSION__"
 import json, os, re, subprocess, sys, tempfile, unicodedata
 from datetime import datetime, timezone
@@ -11,6 +11,11 @@ ANSI_RE = re.compile(r'\033\[[0-9;]*m')
 # 两者可见宽度都与旧的 " | " 相同（3 列），窄终端的收窄判断无回归。
 SEP_LIMIT = " \033[2m\u2503\033[0m "
 SEP_LIMIT_GROUPED = " \033[2m\u2502\033[0m "
+# 显示模式：compact（单行，默认）/ full（四行）。环境变量 TT_CC_STATUSLINE_MODE 优先（临时覆盖 /
+# 调试），其次是 `tt statusline` 写的模式文件，缺省或取值非法都按 compact。模式文件每帧现读，
+# 切换后下一次刷新即生效、不用重启会话。路径与 config.CC_STATUSLINE_MODE_PATH 同步。
+MODE_FILE = os.path.join(os.path.expanduser("~/.config/token-tracker"), "cc-statusline-mode")
+STATUSLINE_MODES = ("compact", "full")
 # 缓存超过这个秒数就认为过期（与 Claude Code 自己判定 cachedUsageUtilization 的阈值一致）
 SCOPED_QUOTA_STALE_S = 3600
 # 配色在 tt setup / update_hook 烘焙时由 themes.theme_to_statusline_ansi(当前主题) 注入：
@@ -59,6 +64,18 @@ def get_width():
         except Exception:
             pass
     return 116
+
+
+def statusline_mode():
+    mode = os.environ.get("TT_CC_STATUSLINE_MODE", "").strip().lower()
+    if mode in STATUSLINE_MODES:
+        return mode
+    try:
+        with open(MODE_FILE, encoding="utf-8") as f:
+            mode = f.read().strip().lower()
+    except (OSError, UnicodeDecodeError):
+        return "compact"
+    return mode if mode in STATUSLINE_MODES else "compact"
 
 
 def color_by_pct(pct):
@@ -303,6 +320,88 @@ def _scoped_quota(data, now_ts):
     return label, float(entry["percent"]), resets_at, stale
 
 
+def _shares_reset(seven, quota):
+    """7d 与按模型的周额度是同一个周窗口时（重置时刻相差 ≤ 2 分钟）返回 True：
+    这一对的倒计时只打一次（打在后者）。窗口真的不同或缓存里没有 resets_at 时各打各的。"""
+    if quota is None or quota[2] is None or not seven.get("resets_at"):
+        return False
+    return abs(int(seven["resets_at"]) - int(quota[2])) <= 120
+
+
+def _limit_seg(label, pct, resets_at, now, bar_w, with_reset, suffix="", gap=""):
+    """一个额度段：`label:` + 进度条 + 可选后缀 + 可选重置倒计时（gap 是标签与进度条之间的间隔）。"""
+    reset_str = ""
+    if with_reset and resets_at:
+        remain = int(resets_at) - int(now.timestamp())
+        if remain > 0:
+            reset_str = f" \033[2m{C['label']}({fmt_duration(remain)}){C['reset']}"
+    return f"{C['label']}{label}:{C['reset']}{gap}{progress_bar(pct, bar_w)}{suffix}{reset_str}"
+
+
+def _compact_model_name(data):
+    name = (data.get("model") or {}).get("display_name", "") or ""
+    name = re.sub(r'\s*\(.*?\)', '', name).strip()
+    return re.sub(r'^Claude\s+', '', name, flags=re.IGNORECASE)
+
+
+def _compact_line(data, now, quota, bar_w, with_reset):
+    """单行简洁版：[目录] ┃ 5h ┃ 7d │ <按模型周额度> ┃ Ctx ┃ 模型。
+    7d 与按模型的周额度共用一个周窗口：两者之间用细线、倒计时只打一次。"""
+    ws = data.get("workspace") or {}
+    cur = ws.get("current_dir") or ws.get("project_dir") or data.get("cwd") or ""
+    segs = []  # (text, grouped_with_previous)
+    if cur:
+        name = os.path.basename(str(cur).rstrip("/\\")) or str(cur)
+        segs.append((f"\033[1m{C['project']}[{name}]{C['reset']}", False))
+
+    rl = data.get("rate_limits") or {}
+    seven = rl.get("seven_day") or {}
+    grouped = _shares_reset(seven, quota)
+    five = rl.get("five_hour") or {}
+    if five.get("used_percentage") is not None:
+        segs.append((_limit_seg("5h", five["used_percentage"], five.get("resets_at"), now, bar_w,
+                                with_reset, gap=" "), False))
+    has_seven = seven.get("used_percentage") is not None
+    if has_seven:
+        segs.append((_limit_seg("7d", seven["used_percentage"], seven.get("resets_at"), now, bar_w,
+                                with_reset and not grouped, gap=" "), False))
+    if quota is not None:
+        q_label, q_pct, q_reset, q_stale = quota
+        suffix = f"\033[2m~{C['reset']}" if q_stale else ""
+        segs.append((_limit_seg(q_label, q_pct, q_reset, now, bar_w, with_reset, suffix, gap=" "),
+                     has_seven and grouped))
+
+    ctx = data.get("context_window") or {}
+    if ctx.get("used_percentage") is not None:
+        segs.append((f"{C['label']}Ctx:{C['reset']} {progress_bar(ctx['used_percentage'], bar_w)}", False))
+
+    model = _compact_model_name(data)
+    if model:
+        segs.append((f"{C['model']}{model}{C['reset']}", False))
+
+    if not segs:
+        return ""
+    out = segs[0][0]
+    for text, grouped in segs[1:]:
+        out += (SEP_LIMIT_GROUPED if grouped else SEP_LIMIT) + text
+    return out
+
+
+def render_compact(data, now):
+    """单行简洁版。窄终端按「进度条变短 → 去倒计时 → 去按模型额度」逐级收窄，最后一档无条件输出。"""
+    W = get_width()
+    quota = _scoped_quota(data, now.timestamp())
+    line = ""
+    for bar_w, with_reset, with_quota in ((6, True, True), (4, True, True), (4, False, True),
+                                          (3, False, True), (3, False, False), (2, False, False)):
+        line = _compact_line(data, now, quota if with_quota else None, bar_w, with_reset)
+        if vlen(line) <= W:
+            break
+    if line:
+        print(line)
+        sys.stdout.flush()
+
+
 def render(data, now, tps=None):
     W = get_width()
     ctx = data.get("context_window") or {}
@@ -361,20 +460,13 @@ def render(data, now, tps=None):
 
     # 7d 与按模型的周额度是同一个周窗口，重置倒计时相同；重复打两遍纯属噪音，
     # 只在这一对的后者上打一次。窗口真的不同（或缓存里没有 resets_at）时各打各的。
-    share_reset = False
-    if quota is not None and quota[2] is not None and seven.get("resets_at"):
-        share_reset = abs(int(seven["resets_at"]) - int(quota[2])) <= 120
+    share_reset = _shares_reset(seven, quota)
 
     def _limit_tiers(label, pct, resets_at, with_reset, suffix=""):
         """一段的三档渲染：带倒计时 / 不带 / 只留百分数。"""
-        reset_str = ""
-        if with_reset and resets_at:
-            remain = int(resets_at) - int(now.timestamp())
-            if remain > 0:
-                reset_str = f" \033[2m{C['label']}({fmt_duration(remain)}){C['reset']}"
         return (
-            f"{C['label']}{label}:{C['reset']}{progress_bar(pct, bar_w)}{suffix}{reset_str}",
-            f"{C['label']}{label}:{C['reset']}{progress_bar(pct, bar_w)}{suffix}",
+            _limit_seg(label, pct, resets_at, now, bar_w, with_reset, suffix),
+            _limit_seg(label, pct, resets_at, now, bar_w, False, suffix),
             f"{C['label']}{label}:{pct:.0f}%{suffix}{C['reset']}",
         )
 
@@ -498,7 +590,10 @@ def main():
     data["_tps_state"] = state
     data["_terminal_map"] = term_map
     save_data(data, now)
-    render(data, now, tps)
+    if statusline_mode() == "full":
+        render(data, now, tps)
+    else:
+        render_compact(data, now)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ from .analyzer.aggregator import (
     aggregate_weekly,
 )
 from .analyzer.cost import calculate_cost
-from .hooks import is_setup, needs_update, setup, unsetup, update_hook
+from .hooks import cc_statusline_installed, is_setup, needs_update, setup, unsetup, update_hook
 from .i18n import t
 from .sidebar import registry_update_hint, scan_sessions
 from .tz import system_tz
@@ -431,6 +431,32 @@ def cmd_theme(args: list[str]) -> None:
         get_console().print(f"[dim]{t('theme_usage')}[/dim]")
 
 
+def cmd_statusline(args: list[str]) -> None:
+    """tt statusline [show | compact | full | toggle]：切换 CC 状态栏单行 / 四行。
+    只写模式文件，状态栏脚本每帧现读——不重烘焙脚本、不动 settings.json、不用重启会话。"""
+    console = get_console()
+    sub = args[0].lower() if args else "show"
+    if sub == "show":
+        mode = config.cc_statusline_mode()
+        src = "" if config.cc_statusline_mode_choice() else t("sl_mode_src_default")
+        console.print(t("sl_mode_current", mode=mode, desc=t(f"sl_mode_desc_{mode}"), src=src))
+        console.print(f"[dim]{t('sl_mode_usage')}[/dim]")
+        return
+    if sub == "toggle":
+        mode = "full" if config.cc_statusline_mode() == "compact" else "compact"
+    elif sub in config.CC_STATUSLINE_MODES:
+        mode = sub
+    else:
+        console.print(f"[red]{t('sl_mode_usage')}[/red]")
+        sys.exit(1)
+    config.save_cc_statusline_mode(mode)
+    console.print(t("sl_mode_set", mode=mode, desc=t(f"sl_mode_desc_{mode}")))
+    if os.environ.get("TT_CC_STATUSLINE_MODE", "").strip():
+        console.print(f"[yellow]{t('sl_mode_env_override')}[/yellow]")
+    if not cc_statusline_installed():
+        console.print(f"[dim]{t('sl_mode_not_active')}[/dim]")
+
+
 def _apply_theme_override(name: str | None) -> None:
     if name is None:
         return
@@ -449,6 +475,9 @@ def _handle_non_data_command(command: str, args: list[str]) -> bool:
         return True
     if command == "theme":
         cmd_theme(args)
+        return True
+    if command == "statusline":
+        cmd_statusline(args)
         return True
     if command == "setup":
         _run_setup_flow()

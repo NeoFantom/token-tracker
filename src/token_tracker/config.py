@@ -23,6 +23,12 @@ STATUS_FILE = os.path.join(CONFIG_DIR, "tt-status.json")
 # Codex Stop hook 采集的会话→终端窗格映射。与 CC 心跳/status 缓存分文件，避免两个
 # Agent 并发 read-modify-write 同一 JSON 时互相覆盖；sidebar 读取时再合并。
 TERMINAL_MAP_FILE = os.path.join(CONFIG_DIR, "tt-terminal-map.json")
+# CC 状态栏显示模式（compact 单行 / full 四行）。单独一个纯文本文件而不进 config.json：
+# 状态栏脚本每帧都要读它，读一行文本比解析整份配置轻，且脚本不必理解 config 结构。
+# 模板 claude_statusline.py 的 MODE_FILE 硬编码同一路径——改这里必须同步改模板。
+CC_STATUSLINE_MODE_PATH = os.path.join(CONFIG_DIR, "cc-statusline-mode")
+CC_STATUSLINE_MODES = ("compact", "full")
+CC_STATUSLINE_DEFAULT_MODE = "compact"
 SCHEMA_VERSION = 1
 
 # 引导版本：每次新增"值得让老用户重新走一遍 setup"的配置项时手动 +1（只能整数、一次 +1）。
@@ -203,3 +209,38 @@ def setup_version() -> int:
     """读已落地的 setup_version；老用户 / 字段缺失 / 非 int → 0（触发重新引导）。"""
     val = load_config().get("setup_version")
     return val if isinstance(val, int) else 0
+
+
+# --- CC 状态栏显示模式（文件缺失 = 从没选过 = 默认 compact；只有 tt statusline 会写它） ---
+
+
+def cc_statusline_mode_choice() -> str | None:
+    """用户显式选过的模式；文件缺失 / 损坏 / 取值非法 → None（没表达过偏好）。"""
+    try:
+        with open(CC_STATUSLINE_MODE_PATH, encoding="utf-8") as f:
+            mode = f.read().strip().lower()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return mode if mode in CC_STATUSLINE_MODES else None
+
+
+def cc_statusline_mode() -> str:
+    """当前生效的模式（与状态栏脚本同一套判定，不含 TT_CC_STATUSLINE_MODE 临时覆盖）。"""
+    return cc_statusline_mode_choice() or CC_STATUSLINE_DEFAULT_MODE
+
+
+def save_cc_statusline_mode(mode: str) -> None:
+    """原子写入（状态栏脚本随时在读，不能让它读到半截内容）。"""
+    if mode not in CC_STATUSLINE_MODES:
+        raise ValueError(mode)
+    os.makedirs(os.path.dirname(CC_STATUSLINE_MODE_PATH), exist_ok=True)
+    tmp = f"{CC_STATUSLINE_MODE_PATH}.tmp-{os.getpid()}"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(mode + "\n")
+        os.replace(tmp, CC_STATUSLINE_MODE_PATH)
+    finally:
+        try:
+            os.remove(tmp)
+        except FileNotFoundError:
+            pass
