@@ -33,10 +33,28 @@ Built on the Claude Code official custom StatusLine API — **all data comes dir
 
 > The status line takeover is **optional**: if you already have a custom statusLine, it is kept by default (you can also pick No in the wizard anytime), and report commands work regardless. Note: without the takeover, the CC subscription rate-limit section in `tt status` has no data source (CC quota is only persisted via the status line script).
 
+Two display modes — **one-line compact by default**, switchable to the four-row full layout at any time:
+
+```text
+[my-proj] ┃ 5h: ██░░░░ 31% (1h19m) ┃ 7d: █░░░░░ 11% │ Fable: ██░░░░ 26% (5d8h) ┃ Ctx: █░░░░░ 20% ┃ Opus 4.8
+```
+
+- Compact keeps what you glance at most: current directory, 5h / 7d quota, the **per-model weekly quota** (e.g. Fable, read from Claude Code's own cached `/usage` data; `~` means the cache is older than 1 hour), context usage, and model name. 7d and the per-model quota share one weekly window, so they are joined by a thin `│` and the countdown is printed once.
+- On narrow terminals it shortens the bars → drops countdowns → drops the per-model quota, always staying on one line.
+- Switching only writes a mode file (`~/.config/token-tracker/cc-statusline-mode`); it takes effect on the next refresh, no session restart needed:
+
+```bash
+tt statusline          # show the current mode
+tt statusline toggle   # compact <-> full
+tt statusline full     # four-row layout (same for compact)
+```
+
+Inside a Claude Code session just type `!tt statusline toggle`. For debugging, the env var `TT_CC_STATUSLINE_MODE=compact|full` overrides the mode file. Anyone who has never switched (including upgraded users) gets the compact default; run `tt statusline full` once to get the four-row layout back. An explicit `full` choice is never reset by upgrades.
+
 ![Claude Code StatusLine](assets/screenshot-statusline-cc.png)
 
 <details>
-<summary>Four-row layout field details</summary>
+<summary>Four-row (full) layout field details</summary>
 
 | Row | Field | Description |
 |-----|-------|-------------|
@@ -46,6 +64,7 @@ Built on the Claude Code official custom StatusLine API — **all data comes dir
 | 1 | `Code: +208 -8` | Lines of code written / removed by Claude this session (`+` green `-` red, same as git diff) |
 | 2 | `Limit: 5h: ██░ 31% (1h19m)` | 5-hour sliding window quota (subscription only; reset countdown in parens) |
 | 2 | `7d: ██░ 11% (5d8h)` | 7-day sliding window quota |
+| 2 | `Fable: ██░ 26%` | Per-model weekly quota (read from Claude Code's cached `/usage` data; joined to 7d by a thin rule and sharing its countdown when the windows match; `~` = cache older than 1 hour) |
 | 2 | `1.0M Ctx: ██░ 20%` | Total context window size and usage percentage |
 | 3 | `Tokens: in 392k, out 937, cache 388k` | **Current context window** token breakdown (note: not session cumulative; changes on compact) |
 | 3 | `Out TPS: 60 tokens/s` | Current-turn output token generation speed (includes thinking; idle frames keep last value) |
@@ -136,6 +155,7 @@ tt monthly        # monthly report
 tt sessions       # last 20 session details (tt sessions <n> to change count, --sort to change order)
 tt sidebar        # live all-session sidebar (--once prints one frame and exits)
 tt theme          # view / switch color theme (show / list / set / preview)
+tt statusline     # view / switch the Claude Code status line: compact / full / toggle
 tt unsetup        # uninstall and restore previous config
 tt --version      # show version (-v / -V)
 ```

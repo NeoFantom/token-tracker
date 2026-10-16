@@ -34,10 +34,28 @@
 
 > 状态栏接管是**可选**的：已有自定义 statusLine 时默认保留你的配置（向导里也可随时选 No），报表命令完全不受影响。注意：不接管时 `tt status` 的 CC 订阅额度段将没有数据来源（CC 配额只经状态栏脚本落盘）。
 
+两种显示模式，**默认单行简洁版（compact）**，随时切换到四行完整版（full）：
+
+```text
+[my-proj] ┃ 5h: ██░░░░ 31% (1h19m) ┃ 7d: █░░░░░ 11% │ Fable: ██░░░░ 26% (5d8h) ┃ Ctx: █░░░░░ 20% ┃ Opus 4.8
+```
+
+- 单行版只保留最常看的：当前目录、5h / 7d 额度、**按模型的周额度**（如 Fable，读 Claude Code 自己缓存的 `/usage` 数据，`~` 表示缓存已超 1 小时）、上下文占用、模型名。7d 与按模型额度同属一个周窗口，用细线 `│` 连在一起、倒计时只打一次。
+- 终端变窄时依次缩短进度条 → 去掉倒计时 → 去掉按模型额度，始终保持一行。
+- 切换只写一个模式文件（`~/.config/token-tracker/cc-statusline-mode`），状态栏下一次刷新即生效，无需重启会话：
+
+```bash
+tt statusline          # 查看当前模式
+tt statusline toggle   # 单行 ↔ 四行
+tt statusline full     # 四行完整版（compact 同理）
+```
+
+在 Claude Code 会话里直接输入 `!tt statusline toggle` 即可。临时调试可用环境变量 `TT_CC_STATUSLINE_MODE=compact|full` 覆盖模式文件。从没切换过的用户（含升级上来的老用户）都按默认 compact 显示，想要原来的四行布局运行一次 `tt statusline full`；已经选过 full 的不会被升级改回。
+
 ![Claude Code StatusLine](assets/screenshot-statusline-cc.png)
 
 <details>
-<summary>四行布局字段详解</summary>
+<summary>四行布局（full）字段详解</summary>
 
 | 行 | 字段 | 说明 |
 |----|------|------|
@@ -47,6 +65,7 @@
 | 1 | `Code: +208 -8` | 本会话 Claude 写 / 删的代码行数（`+` 绿 `-` 红，与 git 变动同配色） |
 | 2 | `Limit: 5h: ██░ 31% (1h19m)` | 5 小时滑动窗口配额（仅订阅模式；括号内重置倒计时） |
 | 2 | `7d: ██░ 11% (5d8h)` | 7 天滑动窗口配额 |
+| 2 | `Fable: ██░ 26%` | 按模型的周额度（读 Claude Code 缓存的 `/usage` 数据；与 7d 同窗口时细线相连、共用倒计时；`~` 表示缓存超 1 小时） |
 | 2 | `1.0M Ctx: ██░ 20%` | 上下文窗口总大小及已用占比 |
 | 3 | `Tokens: in 392k, out 937, cache 388k` | **当前上下文窗口**的 token 构成（注意：非会话累计，会随 compact 变化） |
 | 3 | `Out TPS: 60 tokens/s` | 本轮 output token 生成速度（含 thinking；空闲帧保留上次值） |
@@ -170,6 +189,7 @@ tt monthly        # 月报
 tt sessions       # 最近 20 条会话明细（tt sessions <正整数> 改条数、--sort 改排序）
 tt sidebar        # 常驻侧边栏：活跃会话总览 + 提示词历史 + 状态灯 + 点击跳转（--once 一帧快照）
 tt theme          # 查看 / 切换配色主题（show / list / set / preview）
+tt statusline     # 查看 / 切换 Claude Code 状态栏单行 / 四行（show / compact / full / toggle）
 tt unsetup        # 卸载并恢复安装前的配置
 tt --version      # 查看版本（-v / -V 同义）
 ```
