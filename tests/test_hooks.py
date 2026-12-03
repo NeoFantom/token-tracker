@@ -1910,7 +1910,9 @@ def test_cli_statusline_command(monkeypatch, capsys):
     monkeypatch.setattr(cli, "cc_statusline_installed", lambda: True)
 
     cli.cmd_statusline([])
-    assert "compact" in capsys.readouterr().out  # show：默认 compact
+    out = capsys.readouterr().out
+    assert "compact" in out  # show：默认 compact
+    assert "[show | compact | full | toggle]" in out  # 用法里的方括号不能被 rich 当标记吞掉
     cli.cmd_statusline(["toggle"])
     assert config.cc_statusline_mode_choice() == "full"
     cli.cmd_statusline(["toggle"])

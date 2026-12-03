@@ -3,6 +3,7 @@ import sys
 from collections.abc import Callable
 from datetime import datetime
 
+from rich.markup import escape
 from rich.text import Text
 
 from . import config, i18n
@@ -428,7 +429,7 @@ def cmd_theme(args: list[str]) -> None:
     elif sub in themes.THEMES:
         _theme_set(sub)
     else:
-        get_console().print(f"[dim]{t('theme_usage')}[/dim]")
+        get_console().print(f"[dim]{escape(t('theme_usage'))}[/dim]")
 
 
 def cmd_statusline(args: list[str]) -> None:
@@ -440,14 +441,14 @@ def cmd_statusline(args: list[str]) -> None:
         mode = config.cc_statusline_mode()
         src = "" if config.cc_statusline_mode_choice() else t("sl_mode_src_default")
         console.print(t("sl_mode_current", mode=mode, desc=t(f"sl_mode_desc_{mode}"), src=src))
-        console.print(f"[dim]{t('sl_mode_usage')}[/dim]")
+        console.print(f"[dim]{escape(t('sl_mode_usage'))}[/dim]")
         return
     if sub == "toggle":
         mode = "full" if config.cc_statusline_mode() == "compact" else "compact"
     elif sub in config.CC_STATUSLINE_MODES:
         mode = sub
     else:
-        console.print(f"[red]{t('sl_mode_usage')}[/red]")
+        console.print(f"[red]{escape(t('sl_mode_usage'))}[/red]")
         sys.exit(1)
     config.save_cc_statusline_mode(mode)
     console.print(t("sl_mode_set", mode=mode, desc=t(f"sl_mode_desc_{mode}")))
