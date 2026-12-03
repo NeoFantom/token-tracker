@@ -2,6 +2,9 @@
 set -e
 
 PKG="token-tracker"
+# 本 fork（NeoFantom/token-tracker）只从 GitHub 安装，绝不装 PyPI 上的同名包（那是上游
+# stormzhang 版，CC 状态栏默认四行）。PKG 仍是包名，供下面识别 / 卸载被遮蔽的旧版。
+SPEC="${TT_INSTALL_SPEC:-git+https://github.com/NeoFantom/token-tracker.git}"
 
 say() { printf '%s\n' "$*"; }
 err() { printf 'Error: %s\n' "$*" >&2; }
@@ -12,16 +15,16 @@ err() { printf 'Error: %s\n' "$*" >&2; }
 TT_BIN=""
 
 if command -v uv >/dev/null 2>&1; then
-    say "Installing $PKG with uv..."
-    uv tool install --force "$PKG"
+    say "Installing $PKG from $SPEC with uv..."
+    uv tool install --force "$SPEC"
     # 用确定的安装落点，不用 command -v tt——遮蔽场景下它会返回 PATH 更靠前的旧版，
     # 导致后面清理把新版当遮蔽误卸。uv 落点：UV_TOOL_BIN_DIR / XDG_BIN_HOME（默认 ~/.local/bin）。
     # 万一仍与实际不符，下面有「TT_BIN 不存在则跳过清理」的存在性兜底。
     TT_BIN="${UV_TOOL_BIN_DIR:-${XDG_BIN_HOME:-$HOME/.local/bin}}/tt"
 
 elif command -v pipx >/dev/null 2>&1; then
-    say "Installing $PKG with pipx..."
-    pipx install --force "$PKG"
+    say "Installing $PKG from $SPEC with pipx..."
+    pipx install --force "$SPEC"
     # 同理用确定落点；pipx 的 console script 落在 PIPX_BIN_DIR（默认 ~/.local/bin）。
     TT_BIN="${PIPX_BIN_DIR:-$HOME/.local/bin}/tt"
 
@@ -30,7 +33,7 @@ elif command -v python3 >/dev/null 2>&1 && python3 -m venv -h >/dev/null 2>&1; t
     VENV_DIR="$HOME/.local/share/token-tracker/venv"
     BIN_DIR="$HOME/.local/bin"
     python3 -m venv "$VENV_DIR"
-    "$VENV_DIR/bin/pip" install --upgrade "$PKG"
+    "$VENV_DIR/bin/pip" install --upgrade "$SPEC"
     mkdir -p "$BIN_DIR"
     ln -sf "$VENV_DIR/bin/tt" "$BIN_DIR/tt"
     TT_BIN="$BIN_DIR/tt"
@@ -44,8 +47,8 @@ else
         exit 1
     fi
     say "uv / pipx / venv unavailable, falling back to pip --user..."
-    "$PIP" install --user --upgrade "$PKG" \
-        || "$PIP" install --user --break-system-packages --upgrade "$PKG"
+    "$PIP" install --user --upgrade "$SPEC" \
+        || "$PIP" install --user --break-system-packages --upgrade "$SPEC"
     # 同理用确定落点：pip --user 的 scripts 落在 site --user-base 的 bin 下
     TT_BIN="$(python3 -m site --user-base 2>/dev/null)/bin/tt"
     [ -f "$TT_BIN" ] || TT_BIN="$HOME/.local/bin/tt"

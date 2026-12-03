@@ -13,7 +13,7 @@
 ## 功能亮点
 
 - **多 Agent 统一追踪** — Claude Code + Codex + Kimi Code 统一读取，多 Agent 按来源分组
-- **状态栏集成** — Claude Code 用官方 StatusLine 接口；**Codex 业界首创伪 statusline 方案**（hook 注入两行真彩色状态栏，把官方未开放的能力在 Codex 里做了出来）；Kimi Code 用官方 `status_line` 接口
+- **状态栏集成** — Claude Code 用官方 StatusLine 接口；**Codex 业界首创伪 statusline 方案**（hook 注入单行 / 两行真彩色状态栏，把官方未开放的能力在 Codex 里做了出来）；Kimi Code 用官方 `status_line` 接口
 - **实时侧边栏** — `tt sidebar` 窄窗格常驻面板：全部活跃会话一屏总览（状态灯 + 最近提示词 + 「下一步」建议），点击会话直达对应 iTerm2 / tmux 窗格
 - **当前会话自动分屏** — Codex 中显式执行 `$tt-sidebar`，在原会话右侧自动打开 1/3 宽度的独立提示词侧边栏
 - **限额监控** — 实时 5h / 7d 配额百分比 + 重置倒计时
@@ -79,11 +79,13 @@ tt statusline full     # 四行完整版（compact 同理）
 
 ### Codex（伪 statusline，业界首创）
 
-Codex 官方暂不支持自定义 StatusLine。Token Tracker 通过 hook 注入了一个**伪 statusline**——每次回答完成后，在回答尾部追加两行真彩色状态栏。**这是目前业界少见的把状态栏能力在 Codex 里做出来的实现方案**。
+Codex 官方暂不支持自定义 StatusLine。Token Tracker 通过 hook 注入了一个**伪 statusline**——每次回答完成后，在回答尾部追加一行（默认）或两行真彩色状态栏。**这是目前业界少见的把状态栏能力在 Codex 里做出来的实现方案**。
+
+与 CC 状态栏共用模式：**默认单行（compact）**`[项目](分支) | 5h | 7d | Ctx | Total | Model`；`tt statusline full` 切回下面的两行布局（CC 同时切到四行）。临时覆盖用环境变量 `TT_CODEX_STATUSLINE_MODE=compact|full`。
 
 ![Codex StatusLine](assets/screenshot-statusline-codex.png)
 
-**两行布局**：
+**两行布局（full）**：
 
 - **L1** `[项目](分支 +A -D) | Total: <会话累计 token> | Model: <模型 推理强度>` —— Total 橙、Model 红；第三方 API provider（如 DeepSeek）无订阅配额，L1 加显示会话 Cost（内置官方定价估算）
 - **L2** `Limit: 5h <进度条> % (reset <倒计时>) | 7d <进度条> % (reset <倒计时>) | <窗口> Ctx <进度条> %` —— 配额按当前会话 / 同 model_provider 取数，多账号多 provider 混跑不串数据；无配额数据时不挂 `Limit:` 前缀
@@ -161,20 +163,28 @@ $tt-sidebar
 
 ## 安装
 
+> **本仓库是 [NeoFantom/token-tracker](https://github.com/NeoFantom/token-tracker)（上游 stormzhang/token-tracker 的 fork），只从这个 GitHub 仓库安装。**
+> 不要 `uv tool install token-tracker` / `pip install token-tracker` / 跑上游的 install.sh：PyPI 上的同名包是上游版，Claude Code 状态栏默认四行，Codex 两行；本 fork 默认单行。版本号带 `+neo` 后缀，`tt --version` 一眼可辨。
+
 ```bash
-curl -sSL https://raw.githubusercontent.com/stormzhang/token-tracker/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/NeoFantom/token-tracker/main/install.sh | bash
 ```
 
-脚本自动选最优安装方式（uv / pipx / 私有 venv），绕开 PEP 668、不污染系统 Python。
-
-> **升级**：重跑上面的命令即可（脚本幂等、自动升到最新）。包含新 Agent 集成的版本升级后，再运行一次 `tt setup`；例如 `$tt-sidebar` 需要由 setup 安装到 Codex 用户级 Skill 目录。
-> **卸载**：`tt unsetup`
-
-**升级后 `tt --version` 还是旧版？** 多半是旧版装在别的 Python 环境里遮蔽了新版（常见于 Windows、或早期用 `pip install` 装过）。卸载旧版后重装一次即可：
+脚本自动选最优安装方式（uv / pipx / 私有 venv），绕开 PEP 668、不污染系统 Python，安装源固定为本 fork（`git+https://github.com/NeoFantom/token-tracker.git`）。已有 uv 时等价于：
 
 ```bash
-pip uninstall token-tracker
-curl -sSL https://raw.githubusercontent.com/stormzhang/token-tracker/main/install.sh | bash
+uv tool install --force git+https://github.com/NeoFantom/token-tracker.git
+tt setup
+```
+
+> **升级**：`uv tool upgrade token-tracker`（uv 记住了 git 来源，会拉本 fork 的 main），或重跑上面的安装命令。包含新 Agent 集成的版本升级后，再运行一次 `tt setup`；例如 `$tt-sidebar` 需要由 setup 安装到 Codex 用户级 Skill 目录。
+> **卸载**：`tt unsetup`
+
+**`tt --version` 没有 `+neo` 后缀，或升级后还是旧版？** 说明装到了 PyPI 上游版，或旧版装在别的 Python 环境里遮蔽了新版。卸载后从本 fork 重装：
+
+```bash
+uv tool uninstall token-tracker 2>/dev/null; pip uninstall -y token-tracker 2>/dev/null
+curl -sSL https://raw.githubusercontent.com/NeoFantom/token-tracker/main/install.sh | bash
 ```
 
 ## 使用

@@ -13,7 +13,7 @@ Custom StatusLine integration + CLI Dashboard — see token usage, cost, and rat
 ## Highlights
 
 - **Unified multi-agent tracking** — Claude Code + Codex + Kimi Code in one place, grouped by source
-- **Status line integration** — Claude Code via official StatusLine API; **Codex industry-first faux statusline** (hook-injected two-line truecolor status — bringing an official-unsupported capability to Codex); Kimi Code via the official `status_line` API
+- **Status line integration** — Claude Code via official StatusLine API; **Codex industry-first faux statusline** (hook-injected one- or two-line truecolor status — bringing an official-unsupported capability to Codex); Kimi Code via the official `status_line` API
 - **Live sidebar** — `tt sidebar` shows all active sessions (Claude Code + Codex + Kimi Code); `$tt-sidebar` in Codex or `/skill:tt-sidebar` in Kimi Code opens a current-session-only pane on the right at one-third width
 - **Rate limit monitoring** — real-time 5h / 7d quota usage with reset countdown
 - **Multi-dimensional cost analysis** — per-session, daily, weekly, monthly cost breakdown
@@ -78,11 +78,13 @@ Inside a Claude Code session just type `!tt statusline toggle`. For debugging, t
 
 ### Codex (faux statusline — industry-first)
 
-Codex doesn't yet support custom StatusLine. Token Tracker injects a **faux statusline** via a hook — after each turn completes, two truecolor status lines are appended to the response. **This is a rare implementation that brings a status line to Codex despite no official support.**
+Codex doesn't yet support custom StatusLine. Token Tracker injects a **faux statusline** via a hook — after each turn completes, one (default) or two truecolor status lines are appended to the response. **This is a rare implementation that brings a status line to Codex despite no official support.**
+
+It shares the mode with the CC status line: **one line by default (compact)** `[project](branch) | 5h | 7d | Ctx | Total | Model`; `tt statusline full` switches to the two-line layout below (and CC to four lines). Override temporarily with `TT_CODEX_STATUSLINE_MODE=compact|full`.
 
 ![Codex StatusLine](assets/screenshot-statusline-codex.png)
 
-**Two-line layout**:
+**Two-line layout (full)**:
 
 - **L1** `[project](branch +A -D) | Total: <session tokens> | Model: <model reasoning>` — Total in orange, Model in red; third-party API providers (e.g. DeepSeek) have no subscription quota, so L1 also shows session Cost (estimated with built-in official rates)
 - **L2** `Limit: 5h <bar> % (reset <ttl>) | 7d <bar> % (reset <ttl>) | <window> Ctx <bar> %` — quota is read from the current session / same model_provider, so multiple accounts and providers never cross-contaminate; the `Limit:` prefix is hidden when no quota data exists
@@ -127,20 +129,28 @@ For Kimi Code, `tt setup` installs the Skill to `~/.kimi-code/skills/tt-sidebar`
 
 ## Install
 
+> **This repo is [NeoFantom/token-tracker](https://github.com/NeoFantom/token-tracker), a fork of stormzhang/token-tracker. Install it only from this GitHub repo.**
+> Do not run `uv tool install token-tracker` / `pip install token-tracker` / the upstream install.sh: the PyPI package of the same name is upstream, whose Claude Code status line defaults to four lines (Codex: two). This fork defaults to one line. Its version carries a `+neo` suffix, so `tt --version` tells them apart.
+
 ```bash
-curl -sSL https://raw.githubusercontent.com/stormzhang/token-tracker/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/NeoFantom/token-tracker/main/install.sh | bash
 ```
 
-The script auto-picks the best install method (uv / pipx / private venv), sidesteps PEP 668, and never pollutes system Python.
-
-> **Upgrade**: re-run the command above (the script is idempotent and pulls the latest), then run `tt setup` once when a release adds a new agent integration such as `$tt-sidebar`.
-> **Uninstall**: `tt unsetup`
-
-**Still on the old version after upgrading?** An old copy installed in another Python environment is likely shadowing the new one (common on Windows, or if you installed via `pip install` early on). Uninstall the old copy, then re-run the curl install once:
+The script auto-picks the best install method (uv / pipx / private venv), sidesteps PEP 668, never pollutes system Python, and always installs from this fork (`git+https://github.com/NeoFantom/token-tracker.git`). With uv it is equivalent to:
 
 ```bash
-pip uninstall token-tracker
-curl -sSL https://raw.githubusercontent.com/stormzhang/token-tracker/main/install.sh | bash
+uv tool install --force git+https://github.com/NeoFantom/token-tracker.git
+tt setup
+```
+
+> **Upgrade**: `uv tool upgrade token-tracker` (uv remembers the git source and pulls this fork's main), or re-run the install command. Run `tt setup` once when a release adds a new agent integration such as `$tt-sidebar`.
+> **Uninstall**: `tt unsetup`
+
+**No `+neo` in `tt --version`, or still on the old version after upgrading?** You got the upstream PyPI build, or an old copy in another Python environment shadows the new one. Uninstall it, then reinstall from this fork:
+
+```bash
+uv tool uninstall token-tracker 2>/dev/null; pip uninstall -y token-tracker 2>/dev/null
+curl -sSL https://raw.githubusercontent.com/NeoFantom/token-tracker/main/install.sh | bash
 ```
 
 ## Usage
