@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""token-tracker Codex 伪 statusline（Stop hook）：每次回答后追加两行彩色 status，仿 CC statusline。
+"""token-tracker Codex 伪 statusline（Stop hook）：每次回答后追加彩色 status，仿 CC statusline。
+两种模式，与 CC 状态栏共用一个模式文件（~/.config/token-tracker/cc-statusline-mode，`tt statusline` 切换）：
+compact（默认）一行：[项目](分支) | 5h | 7d | Ctx | Total | Cost | Model；full 两行：
 L1：[项目](分支 +A -D) | Total: <会话累计 token> | Cost: $<第三方 provider 会话成本> | Model: <模型>
 L2：Limit: 5h <bar> <%> (reset) | 7d <bar> <%> (reset) | <window> Ctx <bar> <%>
 数据：Total = 当前会话 total_token_usage（API 的 total_tokens = in+out，reasoning 是 out 子集不重复计）；5h/7d 优先取当前会话自己的
@@ -24,6 +26,23 @@ MAX_TERMINAL_MAPPINGS = 20
 C = __STATUSLINE_TRUECOLOR__
 RST = C["reset"]
 FAINT, BOLD = "\033[2m", "\033[1m"
+
+# 显示模式：环境变量 TT_CODEX_STATUSLINE_MODE > 模式文件（与 CC 状态栏共用，路径同步
+# config.CC_STATUSLINE_MODE_PATH）> 缺省 compact。每次 Stop 现读，切换无需重烘焙脚本。
+MODE_FILE = os.path.join(os.path.expanduser("~/.config/token-tracker"), "cc-statusline-mode")
+STATUSLINE_MODES = ("compact", "full")
+
+
+def statusline_mode():
+    mode = os.environ.get("TT_CODEX_STATUSLINE_MODE", "").strip().lower()
+    if mode in STATUSLINE_MODES:
+        return mode
+    try:
+        with open(MODE_FILE, encoding="utf-8") as f:
+            mode = f.read().strip().lower()
+    except (OSError, UnicodeDecodeError):
+        return "compact"
+    return mode if mode in STATUSLINE_MODES else "compact"
 
 
 def _color(pct):
@@ -336,6 +355,14 @@ def main():
         size = (info or {}).get("model_context_window") or 0
         prefix = f"{fmt_tokens(size)} " if size else ""
         line2.append(f"{C['label']}{prefix}Ctx {RST}{_bar(ctx)}")
+    if statusline_mode() == "compact":
+        # 单行：项目段打头，额度 / Ctx 紧随（不挂 Limit: 前缀），Total / Cost / Model 收尾。
+        # 不加开头 \n——整条 status 与 Codex 的 "warning:" 前缀同处一行。
+        segs = line1[:1] + line2 + line1[1:] if proj else line2 + line1
+        if segs:
+            print(json.dumps({"systemMessage": " | ".join(segs)}))
+        return
+
     if line2 and has_limit:  # 第三方 provider 只有 Ctx 时不挂 Limit: 前缀
         line2[0] = f"{C['label']}Limit:{RST} " + line2[0]
 

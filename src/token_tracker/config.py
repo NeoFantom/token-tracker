@@ -25,7 +25,7 @@ STATUS_FILE = os.path.join(CONFIG_DIR, "tt-status.json")
 TERMINAL_MAP_FILE = os.path.join(CONFIG_DIR, "tt-terminal-map.json")
 # CC 状态栏显示模式（compact 单行 / full 四行）。单独一个纯文本文件而不进 config.json：
 # 状态栏脚本每帧都要读它，读一行文本比解析整份配置轻，且脚本不必理解 config 结构。
-# 模板 claude_statusline.py 的 MODE_FILE 硬编码同一路径——改这里必须同步改模板。
+# 模板 claude_statusline.py 与 codex_statusline.py 的 MODE_FILE 硬编码同一路径——改这里必须同步改两个模板。
 CC_STATUSLINE_MODE_PATH = os.path.join(CONFIG_DIR, "cc-statusline-mode")
 CC_STATUSLINE_MODES = ("compact", "full")
 CC_STATUSLINE_DEFAULT_MODE = "compact"

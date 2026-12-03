@@ -432,7 +432,7 @@ def cmd_theme(args: list[str]) -> None:
 
 
 def cmd_statusline(args: list[str]) -> None:
-    """tt statusline [show | compact | full | toggle]：切换 CC 状态栏单行 / 四行。
+    """tt statusline [show | compact | full | toggle]：切换状态栏单行 / 完整版（CC 四行、Codex 两行，共用一个模式文件）。
     只写模式文件，状态栏脚本每帧现读——不重烘焙脚本、不动 settings.json、不用重启会话。"""
     console = get_console()
     sub = args[0].lower() if args else "show"

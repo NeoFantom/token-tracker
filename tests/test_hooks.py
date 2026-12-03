@@ -1929,3 +1929,55 @@ def test_cli_statusline_command(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         cli.cmd_statusline(["huge"])
     assert config.cc_statusline_mode_choice() == "compact"  # 非法参数不改文件
+
+
+def test_codex_statusline_compact_default_and_full_toggle(tmp_path):
+    # Codex 伪 statusline 默认单行（与 CC 状态栏共用模式文件）；模式文件写 full 时恢复两行，
+    # 环境变量 TT_CODEX_STATUSLINE_MODE 优先于模式文件。
+    script = tmp_path / "codex-statusline.py"
+    script.write_text(hooks._render_codex_statusline_hook(), encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+    rollout = tmp_path / "rollout.jsonl"
+    rollout.write_text("\n".join(json.dumps(row) for row in [
+        {"type": "session_meta", "payload": {"id": "codex-s1", "cwd": str(tmp_path),
+                                             "model_provider": "openai"}},
+        {"type": "turn_context", "payload": {"model": "gpt-5.5", "effort": "high"}},
+        {"type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"total_tokens": 12345},
+            "last_token_usage": {"input_tokens": 50000},
+            "model_context_window": 200000,
+        }, "rate_limits": {
+            "primary": {"used_percent": 10, "window_minutes": 300},
+            "secondary": {"used_percent": 20, "window_minutes": 10080},
+        }}},
+    ]) + "\n", encoding="utf-8")
+    payload = {"cwd": str(tmp_path), "transcript_path": str(rollout), "session_id": "codex-s1"}
+
+    def run(**extra):
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("TT_CODEX_STATUSLINE_MODE", "TT_CC_STATUSLINE_MODE")}
+        env.update(HOME=str(home), **extra)
+        r = subprocess.run([sys.executable, str(script)], input=json.dumps(payload),
+                           text=True, capture_output=True, env=env, check=True)
+        return json.loads(r.stdout)["systemMessage"]
+
+    compact = run()
+    assert "\n" not in compact  # 单行、不另起一行
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", compact)
+    assert plain.startswith(f"[{tmp_path.name}]")
+    assert "Ctx" in plain and "Total: 12k" in plain and "Model: gpt-5.5 high" in plain
+    assert "Limit:" not in plain
+    assert plain.index("Ctx") < plain.index("Total:") < plain.index("Model:")
+
+    mode_file = home / ".config" / "token-tracker" / "cc-statusline-mode"
+    mode_file.parent.mkdir(parents=True, exist_ok=True)
+    mode_file.write_text("full\n", encoding="utf-8")
+    full = run()
+    assert full.startswith("\n") and len(full.strip("\n").splitlines()) == 2
+    assert "\n" not in run(TT_CODEX_STATUSLINE_MODE="compact")
+
+
+def test_codex_template_mode_path_matches_config():
+    rendered = hooks._render_codex_statusline_hook()
+    assert '"cc-statusline-mode"' in rendered
